@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Infinite Terrain Runner</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap');
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box
+        }
+
+        body {
+            background: #000;
+            font-family: 'Orbitron', sans-serif;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh
+        }
+
+        canvas {
+            display: block
+        }
+
+        #ui {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            pointer-events: none;
+            z-index: 10;
+            padding: 10px;
+            display: flex;
+            justify-content: space-between
+        }
+
+        #ui span {
+            color: #fff;
+            font-size: 11px;
+            background: rgba(0, 0, 0, .4);
+            padding: 5px 12px;
+            border-radius: 12px
+        }
+
+        #ov {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            background: rgba(0, 0, 0, .9);
+            padding: 40px;
+            border-radius: 20px;
+            border: 2px solid rgba(0, 255, 255, .2);
+            z-index: 20
+        }
+
+        #ov h1 {
+            font-size: 18px;
+            margin-bottom: 10px;
+            color: #0ff
+        }
+
+        #ov p {
+            color: #888;
+            font-size: 10px;
+            margin-bottom: 15px;
+            line-height: 1.8
+        }
+
+        #ov button {
+            padding: 10px 30px;
+            font-family: 'Orbitron';
+            font-size: 12px;
+            background: linear-gradient(135deg, #0ff, #08f);
+            color: #000;
+            border: none;
+            border-radius: 20px;
+            cursor: pointer;
+            font-weight: 700
+        }
+    </style>
+</head>
+
+<body>
+    <canvas id="game"></canvas>
+    <div id="ui"><span id="sc">Distance: 0</span><span id="spd">Speed: 1x</span></div>
+    <div id="ov">
+        <h1>🏃 INFINITE RUNNER</h1>
+        <p>Procedural terrain that never ends!<br>SPACE / TAP to jump · DOUBLE for double-jump<br>Avoid obstacles and
+            collect gems!</p>
+        <button onclick="startGame()">RUN!</button>
+    </div>
+    <script>
+        const C = document.getElementById('game'), ctx = C.getContext('2d');
+        let W, H; function resize() { W = C.width = innerWidth; H = C.height = innerHeight; }
+        resize(); window.addEventListener('resize', resize);
+
+        const GROUND_Y = .7; let groundY;
+        let player, terrain, obstacles, gems, particles, bgLayers, score, speed, gameActive, jumpCount;
+        let stars = []; for (let i = 0; i < 150; i++)stars.push({ x: Math.random() * 2000, y: Math.random() * 500, s: Math.random() * 2 + .5, b: Math.random() * 6 });
+
+        function initTerrain() {
+            terrain = [];
+            let y = H * GROUND_Y;
+            for (let x = 0; x < W + 200; x += 8) {
+                y += Math.sin(x * .005) * 2 + (Math.random() - .5) * 1;
+                y = Math.max(H * .5, Math.min(H * .85, y));
+                terrain.push({ x, y });
+            }
+        }
+
+        function initBgLayers() {
+            bgLayers = [];
+            for (let l = 0; l < 3; l++) {
+                const layer = { points: [], speed: .1 + l * .15, color: l === 0 ? '#0a1525' : l === 1 ? '#0d1a30' : '#101f3a' };
+                let y = H * .3 + l * 40;
+                for (let x = 0; x < W + 200; x += 20) {
+                    y += Math.sin(x * .003 + l * 50) * 3;
+                    layer.points.push({ x, y });
+                }
+                bgLayers.push(layer);
+            }
+        }
+
+        function startGame() {
+            document.getElementById('ov').style.display = 'none';
+            groundY = H * GROUND_Y;
+            player = { x: 150, y: groundY - 30, vy: 0, w: 20, h: 30, onGround: true, frame: 0 };
+            initTerrain(); initBgLayers();
+            obstacles = []; gems = []; particles = []; score = 0; speed = 2; gameActive = true; jumpCount = 0;
+        }
+
+        function getGroundAt(x) {
+            for (let i = 0; i < terrain.length - 1; i++) {
+                if (terrain[i].x <= x && terrain[i + 1].x > x) {
+                    const t = (x - terrain[i].x) / (terrain[i + 1].x - terrain[i].x);
+                    return terrain[i].y * (1 - t) + terrain[i + 1].y * t;
+                }
+            }
+            return H * GROUND_Y;
+        }
+
+        function jump() {
+            if (!gameActive) return;
+            if (player.onGround) { player.vy = -10; player.onGround = false; jumpCount = 1; }
+            else if (jumpCount < 2) {
+                player.vy = -9; jumpCount = 2;
+                for (let i = 0; i < 5; i++)particles.push({ x: player.x, y: player.y + player.h, vx: (Math.random() - .5) * 3, vy: Math.random() * 2, life: 15, color: '#0ff', size: 3 });
+            }
+        }
+
+        document.addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); jump(); } });
+        C.addEventListener('touchstart', e => { e.preventDefault(); jump(); }, { passive: false });
+        C.addEventListener('click', () => { if (!gameActive && document.getElementById('ov').style.display === 'none') startGame(); else jump(); });
+
+        function spawnObstacle() {
+            const ty = Math.random();
+            const gY = getGroundAt(W + 100);
+            if (ty < .5) {
+                obstacles.push({ x: W + 100, y: gY - 30, w: 20, h: 30, type: 'spike', color: '#f44' });
+            } else if (ty < .75) {
+                obstacles.push({ x: W + 100, y: gY - 60, w: 40, h: 15, type: 'float', color: '#f80' });
+            } else {
+                obstacles.push({ x: W + 100, y: gY - 25, w: 30, h: 25, type: 'box', color: '#a44' });
+            }
+        }
+
+        function spawnGem() {
+            const gY = getGroundAt(W + 100);
+            gems.push({ x: W + 100, y: gY - 50 - Math.random() * 40, size: 8, color: '#0ff', glow: 0 });
+        }
+
+        let spawnTimer = 0, gemTimer = 0;
+        function update() {
+            if (!gameActive) return;
+            score += speed * .1; speed = 2 + score / 500;
+
+            // Scroll terrain
+            terrain.forEach(t => t.x -= speed);
+            while (terrain.length > 0 && terrain[0].x < -20) terrain.shift();
+            while (terrain[terrain.length - 1].x < W + 200) {
+                const last = terrain[terrain.length - 1];
+                let ny = last.y + Math.sin(last.x * .005) * 2 + (Math.random() - .5) * 1.5;
+                ny = Math.max(H * .5, Math.min(H * .85, ny));
+                terrain.push({ x: last.x + 8, y: ny });
+            }
+            // BG layers
+            bgLayers.forEach(l => {
+                l.points.forEach(p => p.x -= speed * l.speed);
+                while (l.points.length > 0 && l.points[0].x < -30) l.points.shift();
+                while (l.points[l.points.length - 1].x < W + 200) {
+                    const lp = l.points[l.points.length - 1];
+                    let ny = lp.y + Math.sin(lp.x * .003) * 3;
+                    l.points.push({ x: lp.x + 20, y: ny });
+                }
+            });
+
+            // Player physics
+            const gY = getGroundAt(player.x);
+            player.vy += .5;
+            player.y += player.vy;
+            if (player.y + player.h >= gY) { player.y = gY - player.h; player.vy = 0; player.onGround = true; jumpCount = 0; }
+            player.frame += speed * .1;
+
+            // Spawn
+            spawnTimer++; gemTimer++;
+            if (spawnTimer > 60 / speed + Math.random() * 30) { spawnTimer = 0; spawnObstacle(); }
+            if (gemTimer > 40) { gemTimer = 0; spawnGem(); }
+
+            // Move obstacles/gems
+            obstacles.forEach(o => o.x -= speed);
+            obstacles = obstacles.filter(o => o.x > -50);
+            gems.forEach(g => { g.x -= speed; g.glow += .1; });
+            gems = gems.filter(g => g.x > -20);
+
+            // Collisions
+            obstacles.forEach(o => {
+                if (player.x + player.w > o.x && player.x < o.x + o.w && player.y + player.h > o.y && player.y < o.y + o.h) {
+                    gameActive = false;
+                    for (let i = 0; i < 20; i++)particles.push({ x: player.x, y: player.y, vx: (Math.random() - .5) * 6, vy: (Math.random() - .5) * 6, life: 30, color: '#f44', size: 4 });
+                    setTimeout(() => {
+                        document.getElementById('ov').innerHTML = `<h1>💀 CRASHED!</h1><p>Distance: ${Math.floor(score)}<br>Speed: ${speed.toFixed(1)}x</p><button onclick="startGame()">RETRY</button>`;
+                        document.getElementById('ov').style.display = 'block';
+                    }, 500);
+                }
+            });
+            gems = gems.filter(g => {
+                const dx = player.x + player.w / 2 - g.x, dy = player.y + player.h / 2 - g.y;
+                if (Math.sqrt(dx * dx + dy * dy) < 20) {
+                    score += 10;
+                    for (let i = 0; i < 6; i++)particles.push({ x: g.x, y: g.y, vx: (Math.random() - .5) * 4, vy: (Math.random() - .5) * 4, life: 15, color: '#0ff', size: 3 });
+                    return false;
+                }
+                return true;
+            });
+
+            document.getElementById('sc').textContent = 'Distance: ' + Math.floor(score);
+            document.getElementById('spd').textContent = 'Speed: ' + speed.toFixed(1) + 'x';
+        }
+
+        function render() {
+            // Sky
+            const sky = ctx.createLinearGradient(0, 0, 0, H);
+            sky.addColorStop(0, '#020810'); sky.addColorStop(.5, '#0a1525'); sky.addColorStop(1, '#15253a');
+            ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+
+            // Stars
+            const t = Date.now() / 1000;
+            stars.forEach(s => {
+                ctx.fillStyle = `rgba(255,255,255,${(.2 + Math.sin(s.b + t) * .15).toFixed(2)})`;
+                ctx.fillRect(s.x % W, s.y, s.s, s.s);
+            });
+
+            // BG mountain layers
+            bgLayers.forEach(l => {
+                ctx.fillStyle = l.color; ctx.beginPath(); ctx.moveTo(0, H);
+                l.points.forEach(p => ctx.lineTo(p.x, p.y));
+                ctx.lineTo(W + 200, H); ctx.closePath(); ctx.fill();
+            });
+
+            // Terrain
+            if (terrain.length > 1) {
+                ctx.fillStyle = '#1a3320'; ctx.beginPath(); ctx.moveTo(terrain[0].x, H);
+                terrain.forEach(t => ctx.lineTo(t.x, t.y));
+                ctx.lineTo(terrain[terrain.length - 1].x, H); ctx.closePath(); ctx.fill();
+                // Top grass
+                ctx.strokeStyle = '#2a5530'; ctx.lineWidth = 3; ctx.beginPath();
+                terrain.forEach((t, i) => { i === 0 ? ctx.moveTo(t.x, t.y) : ctx.lineTo(t.x, t.y); }); ctx.stroke();
+                // Grass detail
+                ctx.strokeStyle = '#3a6540'; ctx.lineWidth = 1;
+                for (let i = 0; i < terrain.length; i += 3) {
+                    const p = terrain[i];
+                    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + 2, p.y - 5 - Math.random() * 3); ctx.stroke();
+                }
+            }
+
+            // Obstacles
+            obstacles.forEach(o => {
+                if (o.type === 'spike') {
+                    ctx.fillStyle = o.color; ctx.beginPath();
+                    ctx.moveTo(o.x + o.w / 2, o.y); ctx.lineTo(o.x + o.w, o.y + o.h); ctx.lineTo(o.x, o.y + o.h); ctx.closePath(); ctx.fill();
+                    ctx.fillStyle = 'rgba(255,0,0,.3)'; ctx.fill();
+                } else {
+                    ctx.fillStyle = o.color; ctx.fillRect(o.x, o.y, o.w, o.h);
+                    ctx.strokeStyle = 'rgba(255,255,255,.2)'; ctx.lineWidth = 1; ctx.strokeRect(o.x, o.y, o.w, o.h);
+                }
+            });
+
+            // Gems
+            gems.forEach(g => {
+                ctx.save(); ctx.translate(g.x, g.y); ctx.rotate(g.glow);
+                ctx.shadowColor = '#0ff'; ctx.shadowBlur = 10;
+                ctx.fillStyle = '#0ff'; ctx.beginPath();
+                ctx.moveTo(0, -g.size); ctx.lineTo(g.size * .6, 0); ctx.lineTo(0, g.size); ctx.lineTo(-g.size * .6, 0); ctx.closePath(); ctx.fill();
+                ctx.shadowBlur = 0; ctx.restore();
+            });
+
+            // Player
+            if (gameActive || particles.length > 0) {
+                const px = player.x, py = player.y;
+                // Body
+                ctx.fillStyle = '#0cf'; ctx.fillRect(px + 4, py, 12, 18);
+                // Head
+                ctx.fillStyle = '#fdb'; ctx.beginPath(); ctx.arc(px + 10, py - 2, 7, 0, Math.PI * 2); ctx.fill();
+                // Eyes
+                ctx.fillStyle = '#222'; ctx.fillRect(px + 11, py - 3, 2, 2);
+                // Hair
+                ctx.fillStyle = '#543'; ctx.beginPath(); ctx.arc(px + 10, py - 5, 6, Math.PI, 0); ctx.fill();
+                // Legs animation
+                const legA = Math.sin(player.frame * 2) * 4;
+                ctx.fillStyle = '#26a';
+                ctx.fillRect(px + 5, py + 18, 5, 12 + legA);
+                ctx.fillRect(px + 10, py + 18, 5, 12 - legA);
+                // Shoes
+                ctx.fillStyle = '#f80';
+                ctx.fillRect(px + 3, py + 28 + legA, 7, 4);
+                ctx.fillRect(px + 10, py + 28 - legA, 7, 4);
+                // Trail
+                if (speed > 3) {
+                    ctx.fillStyle = 'rgba(0,200,255,.1)';
+                    for (let i = 1; i < 5; i++) { ctx.fillRect(px - i * 8, py + 5, 10, 15); }
+                }
+            }
+
+            // Particles
+            particles = particles.filter(p => {
+                p.x += p.vx; p.y += p.vy; p.vy += .1; p.life--;
+                ctx.globalAlpha = p.life / 30; ctx.fillStyle = p.color;
+                ctx.fillRect(p.x, p.y, p.size, p.size); ctx.globalAlpha = 1;
+                return p.life > 0;
+            });
+        }
+
+        function loop() { update(); render(); requestAnimationFrame(loop); }
+        loop();
+    </script>
+</body>
+
+</html>
